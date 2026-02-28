@@ -1627,67 +1627,6 @@ def pyramid_command(message):
         f"Множитель при победе: x{PYRAMID_MULTIPLIER}\n\n"
         f"Нажимай, чтобы открывать ячейки. На каждом уровне спрятан приз или бомба!", reply_markup=markup)
 
-# ---------- Мины (улучшенная версия с полем) ----------
-@bot.message_handler(commands=['мины', 'mines'])
-def mines_command(message):
-    user_id = str(message.from_user.id)
-    if is_banned(user_id):
-        bot.send_message(message.chat.id, "⛔ Вы забанены!")
-        return
-    
-    args = message.text.split()
-    if len(args) < 2:
-        bot.send_message(message.chat.id, "❌ Использование: /мины [сумма]")
-        return
-    
-    bet = parse_bet(args[1])
-    if bet is None or bet <= 0:
-        bot.send_message(message.chat.id, "❌ Неверная сумма ставки!")
-        return
-    
-    max_bet = MAX_BET * get_vip_multiplier(user_id, 'max_bet_mult')
-    if bet > max_bet:
-        bot.send_message(message.chat.id, f"❌ Максимальная ставка: {format_number(max_bet)}")
-        return
-    
-    user = get_user(user_id)
-    if user['balance'] < bet:
-        bot.send_message(message.chat.id, f"❌ Недостаточно средств! Баланс: {format_number(user['balance'])}")
-        return
-    
-    # Создаем поле
-    num_mines = random.randint(1, 5)
-    field = ['💎'] * (25 - num_mines) + ['💣'] * num_mines
-    random.shuffle(field)
-    
-    user['game'] = {
-        'type': 'mines',
-        'bet': bet,
-        'stage': 'playing',
-        'field': field,
-        'opened': [False] * 25,
-        'mines': num_mines,
-        'steps': 0
-    }
-    save_data()
-    
-    markup = types.InlineKeyboardMarkup(row_width=5)
-    buttons = []
-    for i in range(25):
-        buttons.append(types.InlineKeyboardButton("⬜", callback_data=f"mines_{i}"))
-    markup.add(*buttons)
-    markup.add(types.InlineKeyboardButton("💰 Забрать", callback_data="mines_take"))
-    
-    bot.send_message(
-        message.chat.id,
-        f"💣 ** МИНЫ ** 💣\n\n"
-        f"Ставка: {format_number(bet)}\n"
-        f"Мин на поле: {num_mines}\n\n"
-        f"Открывай ячейки, но берегись мин!\n"
-        f"Если найдешь мину - ставка сгорает!",
-        reply_markup=markup
-    )
-
 # ---------- Слоты ----------
 @bot.message_handler(commands=['слоты', 'slots'])
 def slots_command(message):
@@ -1724,7 +1663,7 @@ def slots_command(message):
         f"Нажми кнопку, чтобы крутить барабаны!", reply_markup=markup)
 
 # ---------- Рулетка казино ----------
-@bot.message_handler(commands=['рулетка_каз', 'roulette'])
+@bot.message_handler(commands=['рулетка', 'roulette'])
 def roulette_command(message):
     user_id = str(message.from_user.id)
     if is_banned(user_id):
@@ -2139,12 +2078,12 @@ def chips_game(message):
         save_data()
     
     bot.send_message(message.chat.id,
-        f"⚫️⚪️ ** ФИШКИ ** ⚫️⚪️\n\n"
+        f"⚫️⚪️  ФИШКИ ⚫️⚪️\n\n"
         f"{text}\n"
         f"💰 Баланс: {format_number(user['balance'])}")
 
 # ---------- Русская рулетка ----------
-@bot.message_handler(commands=['рулетка_рус', 'russian_roulette'])
+@bot.message_handler(commands=['рр', 'russian_roulette'])
 def russian_roulette(message):
     user_id = str(message.from_user.id)
     if is_banned(user_id):
@@ -2622,136 +2561,6 @@ def callback_handler(call):
                 except:
                     pass
                 bot.answer_callback_query(call.id, f"Уровень {level}")
-    
-    # ---------------------- Мины ----------------------
-    elif call.data.startswith('mines_'):
-        if user.get('game') is None or user['game'].get('type') != 'mines':
-            bot.answer_callback_query(call.id, "❌ Игра не найдена!")
-            return
-        
-        if call.data == 'mines_take':
-            game = user['game']
-            if game.get('stage') != 'playing':
-                bot.answer_callback_query(call.id, "❌ Игра уже закончена!")
-                return
-            
-            if game.get('steps', 0) == 0:
-                bot.answer_callback_query(call.id, "❌ Открой хотя бы одну ячейку!")
-                return
-            
-            with get_user_lock(user_id):
-                # Забираем выигрыш
-                multiplier = MINES_MULTIPLIERS[game['mines']][game['steps']]
-                vip_mult = get_vip_multiplier(user_id, 'bonus_mult')
-                win_amount = int(game['bet'] * multiplier * vip_mult * get_event_multiplier())
-                
-                user['balance'] += win_amount
-                update_game_stats(user_id, True, game['bet'], win_amount)
-                add_tournament_points(user_id, 'мины', game['bet'], win_amount)
-                
-                # Показываем поле
-                field_display = []
-                for i in range(25):
-                    if game['field'][i] == '💣':
-                        field_display.append('💣')
-                    else:
-                        field_display.append('💎' if game['opened'][i] else '⬜')
-                
-                field_rows = []
-                for i in range(0, 25, 5):
-                    field_rows.append(''.join(field_display[i:i+5]))
-                
-                text = (
-                    f"💣 ** МИНЫ ** 💣\n\n"
-                    f"{chr(10).join(field_rows)}\n\n"
-                    f"💰 Ты забрал выигрыш!\n\n"
-                    f"✅ Выигрыш: +{format_number(win_amount)} кредиксов\n"
-                    f"💰 Баланс: {format_number(user['balance'])}"
-                )
-                user['game'] = None
-                save_data()
-            
-            bot.edit_message_text(text, call.message.chat.id, call.message.message_id)
-            bot.answer_callback_query(call.id, "Умно!")
-            return
-        
-        if call.data == 'mines_no':
-            bot.answer_callback_query(call.id, "❌ Эта ячейка уже открыта!")
-            return
-        
-        pos = int(call.data.split('_')[1])
-        game = user['game']
-        
-        if game.get('stage') != 'playing':
-            bot.answer_callback_query(call.id, "❌ Игра уже закончена!")
-            return
-        
-        if game['opened'][pos]:
-            bot.answer_callback_query(call.id, "❌ Эта ячейка уже открыта!")
-            return
-        
-        with get_user_lock(user_id):
-            game['opened'][pos] = True
-            cell = game['field'][pos]
-            
-            if cell == '💣':
-                game['stage'] = 'lost'
-                update_game_stats(user_id, False, game['bet'])
-                add_tournament_points(user_id, 'мины', game['bet'], 0)
-                
-                field_display = []
-                for i in range(25):
-                    if game['field'][i] == '💣':
-                        field_display.append('💣')
-                    elif game['opened'][i]:
-                        field_display.append('💎')
-                    else:
-                        field_display.append('⬜')
-                
-                field_rows = []
-                for i in range(0, 25, 5):
-                    field_rows.append(''.join(field_display[i:i+5]))
-                
-                text = (
-                    f"💣 ** МИНЫ ** 💣\n\n"
-                    f"{chr(10).join(field_rows)}\n\n"
-                    f"💥 Ты нашёл мину!\n\n"
-                    f"❌ Проигрыш: -{format_number(game['bet'])} кредиксов\n"
-                    f"💰 Баланс: {format_number(user['balance'])}"
-                )
-                user['game'] = None
-                bot.edit_message_text(text, call.message.chat.id, call.message.message_id)
-            else:
-                game['steps'] += 1
-                vip_mult = get_vip_multiplier(user_id, 'bonus_mult')
-                multiplier = MINES_MULTIPLIERS[game['mines']][game['steps']]
-                potential_win = int(game['bet'] * multiplier * vip_mult * get_event_multiplier())
-                
-                markup = types.InlineKeyboardMarkup(row_width=5)
-                buttons = []
-                for i in range(25):
-                    if game['opened'][i]:
-                        buttons.append(types.InlineKeyboardButton("💎", callback_data="mines_no"))
-                    else:
-                        buttons.append(types.InlineKeyboardButton("⬜", callback_data=f"mines_{i}"))
-                markup.add(*buttons)
-                markup.add(types.InlineKeyboardButton("💰 Забрать", callback_data="mines_take"))
-                
-                bot.edit_message_text(
-                    f"💣 ** МИНЫ ** 💣\n\n"
-                    f"Ставка: {format_number(game['bet'])}\n"
-                    f"Мин: {game['mines']}\n"
-                    f"Шагов: {game['steps']}\n"
-                    f"Множитель: x{multiplier}\n"
-                    f"Забрать сейчас: {format_number(potential_win)} кредиксов\n\n"
-                    f"Открывай ячейки, но берегись мин!",
-                    call.message.chat.id,
-                    call.message.message_id,
-                    reply_markup=markup
-                )
-            
-            save_data()
-        bot.answer_callback_query(call.id)
     
     # ---------------------- Слоты ----------------------
     elif call.data == 'slots_spin':
@@ -4529,41 +4338,8 @@ def start_help(message):
         generate_daily_quests(user_id)
     
     text = (
-        "🎰 ** ДОБРО ПОЖАЛОВАТЬ В КАЗИНО! ** 🎰\n\n"
-        "💰 **Баланс:** /баланс\n"
-        "📊 **Статистика:** /статистика\n"
-        "🏆 **Топ игроков:** /топ\n"
-        "👑 **VIP система:** /вип\n"
-        "📋 **Квесты:** /квесты\n"
-        "🏆 **Турниры:** /турнир\n"
-        "💎 **KRDS:** /донат\n"
-        "📱 **Телефон:** /телефон\n"
-        "🎉 **Ивент:** /ивент\n\n"
-        "🎮 **Доступные игры:**\n"
-        "• Башня: /башня [ставка]\n"
-        "• Футбол: /футбол [ставка]\n"
-        "• Баскетбол: /баскетбол [ставка]\n"
-        "• Дартс: /дартс [ставка]\n"
-        "• Покер: /покер [ставка]\n"
-        "• Пирамида: /пирамида [ставка]\n"
-        "• Мины: /мины [ставка]\n"
-        "• Слоты: /слоты [ставка]\n"
-        "• Рулетка: /рулетка_каз [ставка] [тип] [число]\n"
-        "• Хило: /хило [ставка]\n"
-        "• Очко: /очко [ставка]\n"
-        "• Краш: /краш [ставка]\n"
-        "• x2/x3/x5: /x2 [ставка]\n"
-        "• Фишки: /фишки [ставка] [black/white]\n"
-        "• Русская рулетка: /рулетка_рус [ставка]\n"
-        "• Джекпот: /джекпот [ставка]\n"
-        "• Кости: /кости [ставка] [больше/меньше/равно] [число]\n\n"
-        "🐭 **Мышки:** /мышки\n"
-        "🐾 **Питомцы:** /питомцы\n"
-        "🏪 **Бизнес:** /бизнес\n"
-        "🏦 **Банк:** /банк\n"
-        "👥 **Рефералы:** /реф\n"
-        "💼 **Работа:** /работа\n\n"
-        "💡 Форматы ставок: 1к = 1000, 1кк/1ку = 1,000,000\n\n"
+        "🎰  ДОБРО ПОЖАЛОВАТЬ В kredigs! используй команду помощь 🎰\n\n"
+        
         f"📢 Канал: {CHANNEL_USERNAME}\n"
         f"💬 Чат: {CHAT_LINK}"
     )
@@ -4984,11 +4760,9 @@ def text_handler(message):
         'poker': 'poker_command',
         'пирамида': 'pyramid_command',
         'pyramid': 'pyramid_command',
-        'мины': 'mines_command',
-        'mines': 'mines_command',
         'слоты': 'slots_command',
         'slots': 'slots_command',
-        'рулетка_каз': 'roulette_command',
+        'рулетка': 'roulette_command',
         'roulette': 'roulette_command',
         'хило': 'hilo_command',
         'hilo': 'hilo_command',
@@ -5001,7 +4775,7 @@ def text_handler(message):
         'x5': 'multiplier_game',
         'фишки': 'chips_game',
         'chips': 'chips_game',
-        'рулетка_рус': 'russian_roulette',
+        'рр': 'russian_roulette',
         'russian_roulette': 'russian_roulette',
         'джекпот': 'jackpot_game',
         'jackpot': 'jackpot_game',
@@ -5098,26 +4872,25 @@ def games_command(message):
         return
     
     text = (
-        "🎮 ** СПИСОК ИГР ** 🎮\n\n"
+        "🎮  СПИСОК ИГР  🎮\n\n"
         "• /башня [ставка]\n"
         "• /футбол [ставка]\n"
         "• /баскетбол [ставка]\n"
         "• /дартс [ставка]\n"
         "• /покер [ставка]\n"
         "• /пирамида [ставка]\n"
-        "• /мины [ставка]\n"
-        "• /слоты [ставка]\n"
-        "• /рулетка_каз [ставка] [тип] [число]\n"
-        "• /хило [ставка]\n"
-        "• /очко [ставка]\n"
-        "• /краш [ставка]\n"
-        "• /x2 [ставка]\n"
-        "• /x3 [ставка]\n"
-        "• /x5 [ставка]\n"
-        "• /фишки [ставка] [black/white]\n"
-        "• /рулетка_рус [ставка]\n"
-        "• /джекпот [ставка]\n"
-        "• /кости [ставка] [больше/меньше/равно] [число]"
+        "• слоты [ставка]\n"
+        "• рулетка [ставка] [тип] [число]\n"
+        "• хило [ставка]\n"
+        "• очко [ставка]\n"
+        "• краш [ставка]\n"
+        "• x2 [ставка]\n"
+        "• x3 [ставка]\n"
+        "• x5 [ставка]\n"
+        "• фишки [ставка] [black/white]\n"
+        "• рр [ставка]\n"
+        "• джекпот [ставка]\n"
+        "• кости [ставка] [больше/меньше/равно] [число]"
     )
     bot.send_message(message.chat.id, text)
 
@@ -5535,7 +5308,7 @@ if __name__ == '__main__':
     loan_checker.start()
     
     print("=" * 60)
-    print("✅ БОТ КАЗИНО ЗАПУЩЕН!")
+    print("✅ БОТ ЗАПУЩЕН!")
     print("=" * 60)
     print("📋 СИСТЕМЫ:")
     print("  • 🎮 Все игры")
@@ -5552,7 +5325,7 @@ if __name__ == '__main__':
     print("=" * 60)
     print("🎮 ИГРЫ (можно без /):")
     print("  • башня, футбол, баскетбол, дартс, покер")
-    print("  • пирамида, мины, слоты, рулетка_каз, хило")
+    print("  • пирамида, слоты, рулетка_каз, хило")
     print("  • очко, краш, x2/x3/x5, фишки")
     print("  • русская рулетка, джекпот, кости")
     print("=" * 60)
